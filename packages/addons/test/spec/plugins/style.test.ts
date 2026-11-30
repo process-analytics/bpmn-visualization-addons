@@ -14,16 +14,16 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { BpmnElementsRegistry } from 'bpmn-visualization';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { BpmnVisualization, StyleByNamePlugin, StylePlugin } from '../../../src/index.js';
 import { insertBpmnContainerWithoutId } from '../../shared/dom-utilities.js';
 import { readFileSync } from '../../shared/io-utilities.js';
 
-// jest mock configuration
-const mockBvResetStyleByIds = jest.spyOn(BpmnElementsRegistry.prototype, 'resetStyle');
-const mockBvUpdateStyleByIds = jest.spyOn(BpmnElementsRegistry.prototype, 'updateStyle');
+// mock configuration
+const mockBvResetStyleByIds = vi.spyOn(BpmnElementsRegistry.prototype, 'resetStyle');
+const mockBvUpdateStyleByIds = vi.spyOn(BpmnElementsRegistry.prototype, 'updateStyle');
 
 beforeEach(() => {
   mockBvResetStyleByIds.mockClear();

@@ -16,9 +16,10 @@ limitations under the License.
 
 import type { Plugin, PluginConstructor, PluginHookName } from '../../src/index.js';
 import type { GlobalOptions } from 'bpmn-visualization';
+import type { MockInstance } from 'vitest';
 
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { BpmnVisualization as BaseBpmnVisualization } from 'bpmn-visualization';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { BpmnVisualization } from '../../src/index.js';
 import { createNewBpmnVisualizationWithoutContainer } from '../shared/bv-utilities.js';
@@ -165,7 +166,7 @@ class PluginWithoutOptionalMethods implements Plugin {
 
 describe('Ensure that plugins are disposed', () => {
   class DisposablePlugin1 implements Plugin {
-    onDispose = jest.fn();
+    onDispose = vi.fn();
 
     getPluginId(): string {
       return 'custom-disposable-plugin-1';
@@ -173,7 +174,7 @@ describe('Ensure that plugins are disposed', () => {
   }
 
   class DisposablePlugin2 implements Plugin {
-    onDispose = jest.fn();
+    onDispose = vi.fn();
 
     getPluginId(): string {
       return 'custom-disposable-plugin-2';
@@ -192,9 +193,9 @@ describe('Ensure that plugins are disposed', () => {
 });
 
 class LoadAwarePlugin1 implements Plugin {
-  onBeforeLoad = jest.fn();
-  onLoadSuccess = jest.fn();
-  onLoadError = jest.fn();
+  onBeforeLoad = vi.fn();
+  onLoadSuccess = vi.fn();
+  onLoadError = vi.fn();
 
   getPluginId(): string {
     return 'custom-load-aware-plugin-1';
@@ -202,9 +203,9 @@ class LoadAwarePlugin1 implements Plugin {
 }
 
 class LoadAwarePlugin2 implements Plugin {
-  onBeforeLoad = jest.fn();
-  onLoadSuccess = jest.fn();
-  onLoadError = jest.fn();
+  onBeforeLoad = vi.fn();
+  onLoadSuccess = vi.fn();
+  onLoadError = vi.fn();
 
   getPluginId(): string {
     return 'custom-load-aware-plugin-2';
@@ -269,10 +270,10 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
   const hookCalls: string[] = [];
   // Installed in `beforeAll` and not in the `describe` body: the body runs during the collection phase, before any
   // test of the file, so spying there would silence `console.error` for the whole file instead of for these tests.
-  let consoleErrorSpy: jest.SpiedFunction<typeof console.error>;
+  let consoleErrorSpy: MockInstance<typeof console.error>;
 
   beforeAll(() => {
-    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {
+    consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {
       // silence the failures these tests provoke on purpose
     });
   });
@@ -408,7 +409,7 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
 
   describe('Hook failures go to the pluginHookErrorHandler option when set', () => {
     test('Pass every failure of a dispatch to the handler instead of the console', () => {
-      const pluginHookErrorHandler = jest.fn();
+      const pluginHookErrorHandler = vi.fn();
       const bpmnVisualization = new BpmnVisualization({
         container: undefined!,
         plugins: [createThrowingPlugin('p1', 'onDispose'), createRecordingPlugin('p2'), createThrowingPlugin('p3', 'onDispose')],
@@ -429,7 +430,7 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
     });
 
     test('Receive the onConfigure failures, dispatched during the construction', () => {
-      const pluginHookErrorHandler = jest.fn();
+      const pluginHookErrorHandler = vi.fn();
       new BpmnVisualization({ container: undefined!, plugins: [createThrowingPlugin('p1', 'onConfigure')], pluginHookErrorHandler });
 
       expect(pluginHookErrorHandler).toHaveBeenCalledWith({
@@ -511,9 +512,9 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
   describe('Failed registration releases what was already built', () => {
     // The instance is never handed back when the registration fails, so the release of the core resources can only be
     // observed on the base class.
-    let coreDisposeSpy: jest.SpiedFunction<typeof BaseBpmnVisualization.prototype.dispose>;
+    let coreDisposeSpy: MockInstance<typeof BaseBpmnVisualization.prototype.dispose>;
     beforeEach(() => {
-      coreDisposeSpy = jest.spyOn(BaseBpmnVisualization.prototype, 'dispose');
+      coreDisposeSpy = vi.spyOn(BaseBpmnVisualization.prototype, 'dispose');
     });
     afterEach(() => coreDisposeSpy.mockRestore());
 

@@ -16,8 +16,8 @@ limitations under the License.
 
 import type { ShapeBpmnSemantic } from 'bpmn-visualization';
 
-import { describe, expect, test } from '@jest/globals';
 import { FlowKind, ShapeBpmnElementKind, ShapeBpmnEventDefinitionKind, ShapeUtil } from 'bpmn-visualization';
+import { describe, expect, test } from 'vitest';
 
 import { BpmnElementsIdentifier, BpmnElementsSearcher, BpmnVisualization } from '../../src/index.js';
 import { createNewBpmnVisualizationWithoutContainer } from '../shared/bv-utilities.js';

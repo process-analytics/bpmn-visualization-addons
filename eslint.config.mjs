@@ -14,12 +14,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-
 import eslint from '@eslint/js';
+import vitestPlugin from '@vitest/eslint-plugin';
 import importPlugin from 'eslint-plugin-import';
-import jestPlugin from 'eslint-plugin-jest';
 import jestDomPlugin from 'eslint-plugin-jest-dom';
 import nodePlugin from 'eslint-plugin-n';
 import noticePlugin from 'eslint-plugin-notice';
@@ -27,9 +24,6 @@ import prettierRecommendedConfig from 'eslint-plugin-prettier/recommended';
 import unicornPlugin from 'eslint-plugin-unicorn';
 // eslint-disable-next-line import/no-unresolved
 import tsEslint from 'typescript-eslint';
-
-const jestPackagePath = path.resolve('node_modules', 'jest', 'package.json');
-const jestPackage = JSON.parse(readFileSync(jestPackagePath, 'utf8'));
 
 export default tsEslint.config(
   {
@@ -165,29 +159,22 @@ export default tsEslint.config(
   // for test files
   {
     files: ['**/test/**/*'],
-    ...jestPlugin.configs['flat/recommended'],
-    ...jestPlugin.configs['flat/style'],
+    ...vitestPlugin.configs.recommended,
     ...jestDomPlugin.configs['flat/recommended'],
     plugins: {
-      jest: jestPlugin,
+      vitest: vitestPlugin,
       'jest-dom': jestDomPlugin,
     },
-    languageOptions: {
-      globals: jestPlugin.environments.globals.globals,
-    },
-    settings: {
-      jest: {
-        version: jestPackage.version,
-      },
-    },
     rules: {
-      ...jestPlugin.configs['flat/recommended'].rules,
-      ...jestPlugin.configs['flat/style'].rules,
+      ...vitestPlugin.configs.recommended.rules,
       ...jestDomPlugin.configs['flat/recommended'].rules,
-      /* The rule list: https://github.com/jest-community/eslint-plugin-jest#rules */
-      'jest/prefer-expect-resolves': 'warn',
-      'jest/prefer-spy-on': 'warn',
-      'jest/prefer-todo': 'warn',
+      /* The rule list: https://github.com/vitest-dev/eslint-plugin-vitest#rules */
+      'vitest/prefer-expect-resolves': 'warn',
+      'vitest/prefer-spy-on': 'warn',
+      'vitest/prefer-to-be': 'error',
+      'vitest/prefer-to-contain': 'error',
+      'vitest/prefer-to-have-length': 'error',
+      'vitest/prefer-todo': 'warn',
     },
   },
 

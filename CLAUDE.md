@@ -82,19 +82,18 @@ Located in `packages/addons/src/`:
 
 ### Test Structure
 
-Tests use Jest with jsdom environment:
+Tests use Vitest with jsdom environment:
 - Test files: `packages/addons/test/spec/**/*.test.ts`
 - Test fixtures: `packages/addons/test/fixtures/`
 - Shared test utilities: `packages/addons/test/shared/`
-- Configuration: `packages/addons/jest.config.js`
-- Uses `@swc/jest` for fast TypeScript transformation
+- Configuration: `packages/addons/vitest.config.js`
 
 ## Key Concepts
 
 ### ES Modules
 - All packages use `"type": "module"` in package.json
 - Import statements must include `.js` extension even for `.ts` files (e.g., `import { foo } from './bar.js'`)
-- Jest configuration includes moduleNameMapper to handle this
+- Vitest (through Vite) resolves these `.js` imports to the `.ts` files
 
 ### TypeScript Configuration
 - Target: ES2017

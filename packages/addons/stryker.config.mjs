@@ -18,15 +18,12 @@ limitations under the License.
 const config = {
   // The default (logical cores - 1) overloads the CPU with jsdom test runners, so mutants time out and are wrongly reported as detected
   concurrency: '50%',
-  coverageAnalysis: 'perTest',
-  jest: {
-    configFile: 'jest.config.js',
-  },
   mutate: ['src/**/*.ts'],
   reporters: ['html', 'json', 'clear-text', 'progress'],
-  testRunner: 'jest',
-  // Jest runs the tests as native ES modules, like the 'test' npm script does with NODE_OPTIONS
-  testRunnerNodeArgs: ['--experimental-vm-modules'],
+  testRunner: 'vitest',
+  vitest: {
+    configFile: 'vitest.config.js',
+  },
 };
 
 export default config;

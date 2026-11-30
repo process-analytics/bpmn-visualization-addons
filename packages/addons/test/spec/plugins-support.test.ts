@@ -17,7 +17,8 @@ limitations under the License.
 import type { Plugin, PluginConstructor, PluginHookName } from '../../src/index.js';
 import type { GlobalOptions } from 'bpmn-visualization';
 
-import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { BpmnVisualization as BaseBpmnVisualization } from 'bpmn-visualization';
 
 import { BpmnVisualization } from '../../src/index.js';
 import { createNewBpmnVisualizationWithoutContainer } from '../shared/bv-utilities.js';
@@ -412,6 +413,14 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
   });
 
   describe('Failed registration releases what was already built', () => {
+    // The instance is never handed back when the registration fails, so the release of the core resources can only be
+    // observed on the base class.
+    let coreDisposeSpy: jest.SpiedFunction<typeof BaseBpmnVisualization.prototype.dispose>;
+    beforeEach(() => {
+      coreDisposeSpy = jest.spyOn(BaseBpmnVisualization.prototype, 'dispose');
+    });
+    afterEach(() => coreDisposeSpy.mockRestore());
+
     test('Dispose the plugins already registered when an identifier is duplicated', () => {
       expect(
         () =>
@@ -426,6 +435,7 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
       expect(hookCalls).toEqual(['duplicated:onDispose', 'p1:onDispose', 'duplicated:onDispose']);
       // The registration threw before the configure loop, and the cleanup must not retroactively configure anything.
       expect(hookCalls.filter(call => call.endsWith(':onConfigure'))).toHaveLength(0);
+      expect(coreDisposeSpy).toHaveBeenCalledTimes(1);
     });
 
     test('Dispose the plugins already registered when a plugin constructor throws, and let the error reach the caller', () => {
@@ -447,6 +457,7 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
       // Unlike a hook failure, a construction failure is fatal. The plugin that threw never completed, so it gets no
       // `onDispose`, and the ones declared after it are never constructed. Only what was registered is released.
       expect(hookCalls).toEqual(['p1:onDispose']);
+      expect(coreDisposeSpy).toHaveBeenCalledTimes(1);
     });
 
     test('Report but do not mask the duplicate identifier error when a plugin onDispose throws during the cleanup', () => {

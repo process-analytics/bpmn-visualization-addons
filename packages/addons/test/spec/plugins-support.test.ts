@@ -518,5 +518,20 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
       expect(hookCalls).toContain('duplicated:onDispose');
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
     });
+
+    test('Report but do not mask the duplicate identifier error when the duplicate itself throws from its onDispose', () => {
+      expect(
+        () =>
+          new BpmnVisualization({
+            container: insertBpmnContainerWithoutId(),
+            plugins: [createRecordingPlugin('duplicated'), createThrowingPlugin('duplicated', 'onDispose')],
+          }),
+      ).toThrow("Plugin loading fails. It is not possible to register multiple plugins with the same 'duplicated' identifier.");
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("'onDispose' hook of 1 plugin(s)"), [
+        { pluginId: 'duplicated', error: expect.objectContaining({ message: 'boom-duplicated-onDispose' }) },
+      ]);
+    });
   });
 });

@@ -306,6 +306,26 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
   };
 
   describe('Error isolation', () => {
+    // One trigger per hook. Typed as a record over every hook name, so that a hook added to `Plugin` without a trigger
+    // here fails the type check of the tests.
+    const triggerHook: Record<PluginHookName, (plugins: PluginConstructor[]) => void> = {
+      onConfigure: plugins => new BpmnVisualization({ container: undefined!, plugins }),
+      onBeforeLoad: plugins => new BpmnVisualization({ container: insertBpmnContainerWithoutId(), plugins }).load(validBpmnContent),
+      onLoadSuccess: plugins => new BpmnVisualization({ container: insertBpmnContainerWithoutId(), plugins }).load(validBpmnContent),
+      onLoadError: plugins => expect(() => new BpmnVisualization({ container: insertBpmnContainerWithoutId(), plugins }).load(invalidBpmnContent)).toThrow(),
+      onDispose: plugins => new BpmnVisualization({ container: undefined!, plugins }).dispose(),
+    };
+
+    test.each(Object.keys(triggerHook) as PluginHookName[])('Isolate a throwing %s hook: the later plugins still run and the failure is reported once', hookName => {
+      triggerHook[hookName]([createRecordingPlugin('p1'), createThrowingPlugin('p2', hookName), createRecordingPlugin('p3')]);
+
+      expect(hookCalls.filter(call => call.endsWith(`:${hookName}`))).toEqual([`p1:${hookName}`, `p2:${hookName}`, `p3:${hookName}`]);
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining(`'${hookName}' hook of 1 plugin(s)`), [
+        { pluginId: 'p2', error: expect.objectContaining({ message: `boom-p2-${hookName}` }) },
+      ]);
+    });
+
     test('Call onDispose on every plugin when one of them throws, and still dispose the instance', () => {
       const bpmnVisualization = new BpmnVisualization({
         container: insertBpmnContainerWithoutId(),
@@ -345,9 +365,16 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
         thrown = error;
       }
 
+      // The hook failure must be reported, never substituted for the original error: the caller gets exactly the
+      // error the same load raises without any plugin.
+      let errorWithoutPlugins: unknown;
+      try {
+        new BpmnVisualization({ container: insertBpmnContainerWithoutId() }).load(invalidBpmnContent);
+      } catch (error) {
+        errorWithoutPlugins = error;
+      }
       expect(thrown).toBeInstanceOf(Error);
-      // The hook failure must be reported, never substituted for the original error.
-      expect((thrown as Error).message).not.toContain('boom-p2-onLoadError');
+      expect((thrown as Error).message).toBe((errorWithoutPlugins as Error).message);
       expect(hookCalls.filter(call => call.endsWith(':onLoadError'))).toEqual(['p1:onLoadError', 'p2:onLoadError', 'p3:onLoadError']);
       expect(hookCalls.filter(call => call.endsWith(':onLoadSuccess'))).toHaveLength(0);
     });
@@ -373,11 +400,11 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
 
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        expect.stringMatching(/^\[bv-addons] .*'onDispose'/),
-        expect.arrayContaining([
+        expect.stringMatching(/^\[bv-addons] .*'onDispose' hook of 2 plugin\(s\)/),
+        [
           { pluginId: 'p1', error: expect.objectContaining({ message: 'boom-p1-onDispose' }) },
           { pluginId: 'p2', error: expect.objectContaining({ message: 'boom-p2-onDispose' }) },
-        ]),
+        ],
       );
     });
   });

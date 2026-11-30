@@ -1,10 +1,6 @@
 name: Mutation Testing
 
 on:
-  # TEMPORARY: measure the duration in CI before the merge. Remove before merging, only workflow_dispatch must remain.
-  push:
-    branches:
-      - add-mutation-testing
   workflow_dispatch:
 
 jobs:

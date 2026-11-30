@@ -14,4 +14,17 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import '@testing-library/jest-dom';
+// eslint-disable-next-line import/no-unresolved -- resolved through the package exports, not supported by the import resolver
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    coverage: {
+      include: ['src/**/*.{ts,js}'],
+      reporter: ['html', 'text-summary'],
+    },
+    environment: 'jsdom', // let access to the browser objects
+    include: ['test/**/*.test.ts'],
+    setupFiles: ['config/vitest-setup.js'],
+  },
+});

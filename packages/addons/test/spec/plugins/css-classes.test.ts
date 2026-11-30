@@ -14,17 +14,17 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { beforeEach, describe, expect, jest, test } from '@jest/globals';
 import { BpmnElementsRegistry } from 'bpmn-visualization';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { BpmnVisualization, CssClassesPlugin } from '../../../src/index.js';
 import { insertBpmnContainerWithoutId } from '../../shared/dom-utilities.js';
 
-// jest mock configuration
-const mockBvAddCssClassesByIds = jest.spyOn(BpmnElementsRegistry.prototype, 'addCssClasses');
-const mockBvRemoveCssClassesByIds = jest.spyOn(BpmnElementsRegistry.prototype, 'removeCssClasses');
-const mockBvRemoveAllCssClassesByIds = jest.spyOn(BpmnElementsRegistry.prototype, 'removeAllCssClasses');
-const mockBvToggleCssClassesByIds = jest.spyOn(BpmnElementsRegistry.prototype, 'toggleCssClasses');
+// mock configuration
+const mockBvAddCssClassesByIds = vi.spyOn(BpmnElementsRegistry.prototype, 'addCssClasses');
+const mockBvRemoveCssClassesByIds = vi.spyOn(BpmnElementsRegistry.prototype, 'removeCssClasses');
+const mockBvRemoveAllCssClassesByIds = vi.spyOn(BpmnElementsRegistry.prototype, 'removeAllCssClasses');
+const mockBvToggleCssClassesByIds = vi.spyOn(BpmnElementsRegistry.prototype, 'toggleCssClasses');
 
 beforeEach(() => {
   mockBvAddCssClassesByIds.mockClear();

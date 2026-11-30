@@ -14,8 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import { describe, expect, test } from '@jest/globals';
 import { ShapeBpmnElementKind, ShapeBpmnEventDefinitionKind, type ShapeBpmnSemantic } from 'bpmn-visualization';
+import { describe, expect, test } from 'vitest';
 
 import { BpmnVisualization, ElementsPlugin } from '../../../src/index.js';
 import { insertBpmnContainerWithoutId } from '../../shared/dom-utilities.js';

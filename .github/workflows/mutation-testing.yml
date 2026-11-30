@@ -1,10 +1,6 @@
 name: Mutation Testing
 
 on:
-  # TEMPORARY: measure the duration in CI of the Vitest POC. Remove before any merge.
-  push:
-    branches:
-      - poc/vitest-mutation-testing
   schedule:
     - cron: '0 6 * * 1' # every Monday at 06:00 UTC
   workflow_dispatch:

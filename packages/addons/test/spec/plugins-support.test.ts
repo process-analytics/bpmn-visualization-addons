@@ -392,6 +392,25 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
       expect(hookCalls.filter(call => call.endsWith(':onDispose'))).toEqual(['p1:onDispose', 'p2:onDispose']);
     });
 
+    test('Do not call onDispose again when a plugin disposes the instance from its own onDispose', () => {
+      // Unsupported, see `Plugin.onDispose`, but it must not recurse. Clearing the plugin map cannot prevent it: the
+      // map is cleared after the dispatch, so only the flag set before the dispatch stops the nested call.
+      const SelfDisposingPlugin: PluginConstructor = class extends createRecordingPlugin('self-disposing') {
+        constructor(bpmnVisualization: BpmnVisualization, options: GlobalOptions) {
+          super(bpmnVisualization, options);
+          this.onDispose = (): void => {
+            hookCalls.push('self-disposing:onDispose');
+            bpmnVisualization.dispose();
+          };
+        }
+      };
+      const bpmnVisualization = new BpmnVisualization({ container: undefined!, plugins: [SelfDisposingPlugin, createRecordingPlugin('p2')] });
+
+      bpmnVisualization.dispose();
+
+      expect(hookCalls.filter(call => call.endsWith(':onDispose'))).toEqual(['self-disposing:onDispose', 'p2:onDispose']);
+    });
+
     test('Return undefined from getPlugin after dispose', () => {
       const bpmnVisualization = new BpmnVisualization({ container: undefined!, plugins: [createRecordingPlugin('p1')] });
       expect(bpmnVisualization.getPlugin('p1')).toBeDefined();

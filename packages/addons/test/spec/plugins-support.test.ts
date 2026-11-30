@@ -399,13 +399,63 @@ describe('Ensure that plugins cannot break each other nor the host', () => {
       bpmnVisualization.dispose();
 
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        expect.stringMatching(/^\[bv-addons] .*'onDispose' hook of 2 plugin\(s\)/),
-        [
+      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringMatching(/^\[bv-addons] .*'onDispose' hook of 2 plugin\(s\)/), [
+        { pluginId: 'p1', error: expect.objectContaining({ message: 'boom-p1-onDispose' }) },
+        { pluginId: 'p2', error: expect.objectContaining({ message: 'boom-p2-onDispose' }) },
+      ]);
+    });
+  });
+
+  describe('Hook failures go to the pluginHookErrorHandler option when set', () => {
+    test('Pass every failure of a dispatch to the handler instead of the console', () => {
+      const pluginHookErrorHandler = jest.fn();
+      const bpmnVisualization = new BpmnVisualization({
+        container: undefined!,
+        plugins: [createThrowingPlugin('p1', 'onDispose'), createRecordingPlugin('p2'), createThrowingPlugin('p3', 'onDispose')],
+        pluginHookErrorHandler,
+      });
+
+      bpmnVisualization.dispose();
+
+      expect(pluginHookErrorHandler).toHaveBeenCalledTimes(1);
+      expect(pluginHookErrorHandler).toHaveBeenCalledWith({
+        hookName: 'onDispose',
+        failures: [
           { pluginId: 'p1', error: expect.objectContaining({ message: 'boom-p1-onDispose' }) },
-          { pluginId: 'p2', error: expect.objectContaining({ message: 'boom-p2-onDispose' }) },
+          { pluginId: 'p3', error: expect.objectContaining({ message: 'boom-p3-onDispose' }) },
         ],
-      );
+      });
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    test('Receive the onConfigure failures, dispatched during the construction', () => {
+      const pluginHookErrorHandler = jest.fn();
+      new BpmnVisualization({ container: undefined!, plugins: [createThrowingPlugin('p1', 'onConfigure')], pluginHookErrorHandler });
+
+      expect(pluginHookErrorHandler).toHaveBeenCalledWith({
+        hookName: 'onConfigure',
+        failures: [{ pluginId: 'p1', error: expect.objectContaining({ message: 'boom-p1-onConfigure' }) }],
+      });
+    });
+
+    test('Fall back to the console when the handler throws, without breaking the host', () => {
+      const bpmnVisualization = new BpmnVisualization({
+        container: insertBpmnContainerWithoutId(),
+        plugins: [createThrowingPlugin('p1', 'onDispose'), createRecordingPlugin('p2')],
+        pluginHookErrorHandler: () => {
+          throw new Error('handler failure');
+        },
+      });
+
+      expect(() => bpmnVisualization.dispose()).not.toThrow();
+
+      expect(hookCalls.filter(call => call.endsWith(':onDispose'))).toEqual(['p1:onDispose', 'p2:onDispose']);
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(2);
+      expect(consoleErrorSpy).toHaveBeenNthCalledWith(1, expect.stringContaining("'onDispose' hook of 1 plugin(s)"), [
+        { pluginId: 'p1', error: expect.objectContaining({ message: 'boom-p1-onDispose' }) },
+      ]);
+      expect(consoleErrorSpy).toHaveBeenNthCalledWith(2, expect.stringContaining('pluginHookErrorHandler'), expect.objectContaining({ message: 'handler failure' }));
+      expect(() => bpmnVisualization.load(validBpmnContent)).toThrow('Cannot load BPMN diagram: the BpmnVisualization instance has been disposed');
     });
   });
 

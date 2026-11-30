@@ -34,8 +34,9 @@ export type PluginConstructor = new (bpmnVisualization: BpmnVisualization, optio
  * Hooks are called in registration order, that is the order of the `plugins` option.
  *
  * A hook that throws cannot break the host nor the other plugins: the error is caught, the remaining plugins still
- * receive the hook, and the failures of one dispatch are reported together with `console.error`. A plugin that needs
- * to react to its own failure has to handle it inside its hook.
+ * receive the hook, and the failures of one dispatch are reported together, never propagated. Where they are reported
+ * is the consumer's choice, see the `pluginHookErrorHandler` option. A plugin that needs to react to its own failure
+ * has to handle it inside its hook.
  *
  * Construction is the exception, because it is not a hook. A plugin constructor or a {@link Plugin.getPluginId}
  * implementation that throws aborts the whole registration, and the error reaches the caller of the
@@ -134,6 +135,18 @@ declare module 'bpmn-visualization' {
   interface GlobalOptions {
     /** The plugins to register on the {@link BpmnVisualization} instance. */
     plugins?: PluginConstructor[];
+
+    /**
+     * Receives the errors thrown by plugin lifecycle hooks, which are isolated rather than propagated so that one
+     * plugin cannot break the host nor the other plugins. It is called once per dispatch that had at least one
+     * failure, with every failure of that dispatch, so the caller decides what to do with them: log them elsewhere,
+     * surface them in the interface, count them, or rethrow them later.
+     *
+     * When it is not set, the failures are logged with `console.error`. When it throws, its error and the failures it
+     * was given are logged with `console.error` too, so that the handler cannot break the host either.
+     * @since 0.11.0
+     */
+    pluginHookErrorHandler?: (report: PluginHookErrorReport) => void;
   }
 }
 
@@ -151,17 +164,30 @@ export type PluginIds = DefaultPlugins | (string & Record<never, never>);
 /**
  * The lifecycle hooks {@link BpmnVisualization} dispatches, derived from {@link Plugin} rather than listed again, so
  * that adding a hook to the interface cannot leave the dispatch out of step with it.
- *
- * Exported so that the tests share this definition instead of restating it. `stripInternal` keeps it out of the
- * published declarations, so it is not part of the public API.
- * @internal
+ * @since 0.11.0
  */
 export type PluginHookName = Exclude<keyof Plugin, 'getPluginId'>;
 
-/** A plugin hook that threw, kept so that every failure of a single dispatch can be reported together. */
-interface PluginHookFailure {
+/**
+ * A plugin hook that threw.
+ * @since 0.11.0
+ */
+export interface PluginHookFailure {
+  /** The identifier of the plugin whose hook threw, as returned by {@link Plugin.getPluginId}. */
   pluginId: string;
+  /** What the hook threw, which is not necessarily an `Error`. */
   error: unknown;
+}
+
+/**
+ * Every failure of a single hook dispatch, as passed to the `pluginHookErrorHandler` option.
+ * @since 0.11.0
+ */
+export interface PluginHookErrorReport {
+  /** The hook that was dispatched. */
+  hookName: PluginHookName;
+  /** The plugins whose hook threw during that dispatch, in registration order. */
+  failures: PluginHookFailure[];
 }
 
 export class BpmnVisualization extends BaseBpmnVisualization {
@@ -169,9 +195,12 @@ export class BpmnVisualization extends BaseBpmnVisualization {
   // Not named `disposed`: the base class defines an own property with that name at runtime, and redeclaring it here
   // would overwrite it and defeat its own idempotency guard.
   private pluginsDisposed = false;
+  private readonly pluginHookErrorHandler?: (report: PluginHookErrorReport) => void;
 
   constructor(options: GlobalOptions) {
     super(options);
+    // Set before the registration, which already dispatches `onConfigure`.
+    this.pluginHookErrorHandler = options.pluginHookErrorHandler;
     try {
       this.registerPlugins(options);
     } catch (error) {
@@ -263,12 +292,25 @@ export class BpmnVisualization extends BaseBpmnVisualization {
       }
     }
     if (failures.length > 0) {
-      // Reporting to the console is a first implementation, and the intended default rather than the only option.
-      // What to do with a failing plugin is the consumer's decision, not this package's: a later version can accept a
-      // handler receiving these failures, so that the caller retrieves them and chooses, whether that is logging
-      // differently, surfacing them in the interface, counting them, or rethrowing. This stays the fallback when no
-      // handler is provided.
-      console.error(`[bv-addons] Errors thrown by the '${hookName}' hook of ${failures.length} plugin(s). They have been ignored to let the other plugins run.`, failures);
+      this.reportPluginHookFailures({ hookName, failures });
+    }
+  };
+
+  /** What to do with a failing plugin is the consumer's decision: the console is only the fallback. */
+  private readonly reportPluginHookFailures = (report: PluginHookErrorReport): void => {
+    if (!this.pluginHookErrorHandler) {
+      logPluginHookFailures(report);
+      return;
+    }
+    try {
+      this.pluginHookErrorHandler(report);
+    } catch (handlerError) {
+      logPluginHookFailures(report);
+      console.error('[bv-addons] The pluginHookErrorHandler option threw while handling them.', handlerError);
     }
   };
 }
+
+const logPluginHookFailures = ({ hookName, failures }: PluginHookErrorReport): void => {
+  console.error(`[bv-addons] Errors thrown by the '${hookName}' hook of ${failures.length} plugin(s). They have been ignored to let the other plugins run.`, failures);
+};

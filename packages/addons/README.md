@@ -89,7 +89,20 @@ A plugin is defined as a class:
     constructed can release what they acquired.
 
 Hooks are called in the order of the `plugins` option. A hook that throws cannot break the visualization nor the other
-plugins: the error is caught and reported with `console.error`, and the remaining plugins still receive the hook.
+plugins: the error is caught, and the remaining plugins still receive the hook. The failures of one hook dispatch are
+logged with `console.error`, unless the `pluginHookErrorHandler` option receives them instead:
+
+```ts
+const bpmnVisualization = new BpmnVisualization({
+  container: 'bpmn-container',
+  plugins: [OverlaysPlugin],
+  pluginHookErrorHandler: ({ hookName, failures }) => {
+    for (const { pluginId, error } of failures) {
+      myErrorTracker.report(error, { pluginId, hookName });
+    }
+  },
+});
+```
 
 Construction is not a hook and is not isolated. A plugin constructor that throws, like a duplicated plugin id, aborts
 the registration: the error reaches the caller of the `BpmnVisualization` constructor and no instance is created. The

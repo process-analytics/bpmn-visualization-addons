@@ -1,0 +1,25 @@
+name: Mutation Testing
+
+on:
+  # TEMPORARY: measure the duration in CI before the merge. Remove before merging, only workflow_dispatch must remain.
+  push:
+    branches:
+      - add-mutation-testing
+  workflow_dispatch:
+
+jobs:
+  mutation-testing:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Setup
+        uses: ./.github/actions/build-setup
+      - name: Run mutation testing
+        id: 'mutation-testing'
+        run: npm run test-mutation -w packages/addons
+      - name: Upload mutation testing report
+        if: ${{ steps.mutation-testing.outcome == 'success' || steps.mutation-testing.outcome == 'failure' }} # when mutation testing has been run
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report-${{github.sha}}
+          path: packages/addons/reports/mutation

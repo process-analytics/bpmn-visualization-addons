@@ -14,10 +14,11 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-import type { Plugin } from '../../src/index.js';
+import type { Plugin, PluginConstructor, PluginHookName } from '../../src/index.js';
 import type { GlobalOptions } from 'bpmn-visualization';
 
-import { describe, expect, jest, test } from '@jest/globals';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
+import { BpmnVisualization as BaseBpmnVisualization } from 'bpmn-visualization';
 
 import { BpmnVisualization } from '../../src/index.js';
 import { createNewBpmnVisualizationWithoutContainer } from '../shared/bv-utilities.js';
@@ -257,5 +258,330 @@ describe('Ensure that plugins are notified on load error', () => {
     expect(loadAwarePlugin2.onLoadError).toHaveBeenCalledWith(expect.any(Error));
     expect(loadAwarePlugin1.onLoadSuccess).not.toHaveBeenCalled();
     expect(loadAwarePlugin2.onLoadSuccess).not.toHaveBeenCalled();
+  });
+});
+
+// The tests below cover the robustness of the lifecycle dispatch: a plugin must not be able to break the host, nor
+// the plugins registered after it, and disposal must happen exactly once.
+describe('Ensure that plugins cannot break each other nor the host', () => {
+  // Records `<pluginId>:<hookName>` for every hook actually reached, which is what makes "the later plugins still
+  // ran" and "the hooks ran in registration order" assertable. Jest alone cannot express either.
+  const hookCalls: string[] = [];
+  // Installed in `beforeAll` and not in the `describe` body: the body runs during the collection phase, before any
+  // test of the file, so spying there would silence `console.error` for the whole file instead of for these tests.
+  let consoleErrorSpy: jest.SpiedFunction<typeof console.error>;
+
+  beforeAll(() => {
+    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {
+      // silence the failures these tests provoke on purpose
+    });
+  });
+  beforeEach(() => {
+    hookCalls.length = 0;
+    consoleErrorSpy.mockClear();
+  });
+  afterAll(() => consoleErrorSpy.mockRestore());
+
+  const createRecordingPlugin = (pluginId: string): PluginConstructor =>
+    class implements Plugin {
+      getPluginId = (): string => pluginId;
+      onConfigure = (): void => void hookCalls.push(`${pluginId}:onConfigure`);
+      onBeforeLoad = (): void => void hookCalls.push(`${pluginId}:onBeforeLoad`);
+      onLoadSuccess = (): void => void hookCalls.push(`${pluginId}:onLoadSuccess`);
+      onLoadError = (): void => void hookCalls.push(`${pluginId}:onLoadError`);
+      onDispose = (): void => void hookCalls.push(`${pluginId}:onDispose`);
+    };
+
+  const createThrowingPlugin = (pluginId: string, throwingHook: PluginHookName): PluginConstructor => {
+    const RecordingPlugin = createRecordingPlugin(pluginId);
+    return class extends RecordingPlugin {
+      constructor(bpmnVisualization: BpmnVisualization, options: GlobalOptions) {
+        super(bpmnVisualization, options);
+        this[throwingHook] = (): void => {
+          hookCalls.push(`${pluginId}:${throwingHook}`);
+          throw new Error(`boom-${pluginId}-${throwingHook}`);
+        };
+      }
+    };
+  };
+
+  describe('Error isolation', () => {
+    // One trigger per hook. Typed as a record over every hook name, so that a hook added to `Plugin` without a trigger
+    // here fails the type check of the tests.
+    const triggerHook: Record<PluginHookName, (plugins: PluginConstructor[]) => void> = {
+      onConfigure: plugins => new BpmnVisualization({ container: undefined!, plugins }),
+      onBeforeLoad: plugins => new BpmnVisualization({ container: insertBpmnContainerWithoutId(), plugins }).load(validBpmnContent),
+      onLoadSuccess: plugins => new BpmnVisualization({ container: insertBpmnContainerWithoutId(), plugins }).load(validBpmnContent),
+      onLoadError: plugins => expect(() => new BpmnVisualization({ container: insertBpmnContainerWithoutId(), plugins }).load(invalidBpmnContent)).toThrow(),
+      onDispose: plugins => new BpmnVisualization({ container: undefined!, plugins }).dispose(),
+    };
+
+    test.each(Object.keys(triggerHook) as PluginHookName[])('Isolate a throwing %s hook: the later plugins still run and the failure is reported once', hookName => {
+      triggerHook[hookName]([createRecordingPlugin('p1'), createThrowingPlugin('p2', hookName), createRecordingPlugin('p3')]);
+
+      expect(hookCalls.filter(call => call.endsWith(`:${hookName}`))).toEqual([`p1:${hookName}`, `p2:${hookName}`, `p3:${hookName}`]);
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining(`'${hookName}' hook of 1 plugin(s)`), [
+        { pluginId: 'p2', error: expect.objectContaining({ message: `boom-p2-${hookName}` }) },
+      ]);
+    });
+
+    test('Call onDispose on every plugin when one of them throws, and still dispose the instance', () => {
+      const bpmnVisualization = new BpmnVisualization({
+        container: insertBpmnContainerWithoutId(),
+        plugins: [createRecordingPlugin('p1'), createThrowingPlugin('p2', 'onDispose'), createRecordingPlugin('p3'), PluginWithoutOptionalMethods],
+      });
+
+      expect(() => bpmnVisualization.dispose()).not.toThrow();
+
+      expect(hookCalls.filter(call => call.endsWith(':onDispose'))).toEqual(['p1:onDispose', 'p2:onDispose', 'p3:onDispose']);
+      // The core resources are released: its own guard only rejects a load once disposal completed.
+      expect(() => bpmnVisualization.load(validBpmnContent)).toThrow('Cannot load BPMN diagram: the BpmnVisualization instance has been disposed');
+    });
+
+    test('Call onBeforeLoad and onLoadSuccess on every plugin when one of them throws, and still load', () => {
+      const bpmnVisualization = new BpmnVisualization({
+        container: insertBpmnContainerWithoutId(),
+        plugins: [createRecordingPlugin('p1'), createThrowingPlugin('p2', 'onBeforeLoad'), createRecordingPlugin('p3')],
+      });
+
+      expect(() => bpmnVisualization.load(validBpmnContent)).not.toThrow();
+
+      expect(hookCalls.filter(call => call.endsWith(':onBeforeLoad'))).toEqual(['p1:onBeforeLoad', 'p2:onBeforeLoad', 'p3:onBeforeLoad']);
+      expect(hookCalls.filter(call => call.endsWith(':onLoadSuccess'))).toEqual(['p1:onLoadSuccess', 'p2:onLoadSuccess', 'p3:onLoadSuccess']);
+      expect(hookCalls.filter(call => call.endsWith(':onLoadError'))).toHaveLength(0);
+    });
+
+    test('Call onLoadError on every plugin when one of them throws, and rethrow the load error unchanged', () => {
+      const bpmnVisualization = new BpmnVisualization({
+        container: insertBpmnContainerWithoutId(),
+        plugins: [createRecordingPlugin('p1'), createThrowingPlugin('p2', 'onLoadError'), createRecordingPlugin('p3')],
+      });
+
+      let thrown: unknown;
+      try {
+        bpmnVisualization.load(invalidBpmnContent);
+      } catch (error) {
+        thrown = error;
+      }
+
+      // The hook failure must be reported, never substituted for the original error: the caller gets exactly the
+      // error the same load raises without any plugin.
+      let errorWithoutPlugins: unknown;
+      try {
+        new BpmnVisualization({ container: insertBpmnContainerWithoutId() }).load(invalidBpmnContent);
+      } catch (error) {
+        errorWithoutPlugins = error;
+      }
+      expect(thrown).toBeInstanceOf(Error);
+      expect((thrown as Error).message).toBe((errorWithoutPlugins as Error).message);
+      expect(hookCalls.filter(call => call.endsWith(':onLoadError'))).toEqual(['p1:onLoadError', 'p2:onLoadError', 'p3:onLoadError']);
+      expect(hookCalls.filter(call => call.endsWith(':onLoadSuccess'))).toHaveLength(0);
+    });
+
+    test('Call onConfigure on every plugin when one of them throws, and still construct the instance', () => {
+      const bpmnVisualization = new BpmnVisualization({
+        container: undefined!,
+        plugins: [createRecordingPlugin('p1'), createThrowingPlugin('p2', 'onConfigure'), createRecordingPlugin('p3')],
+      });
+
+      expect(hookCalls).toEqual(['p1:onConfigure', 'p2:onConfigure', 'p3:onConfigure']);
+      // A plugin that failed to configure stays registered: the host does not decide that it is unusable.
+      expect(bpmnVisualization.getPlugin('p2')).toBeDefined();
+    });
+
+    test('Report every failing plugin of a single dispatch in one message', () => {
+      const bpmnVisualization = new BpmnVisualization({
+        container: undefined!,
+        plugins: [createThrowingPlugin('p1', 'onDispose'), createThrowingPlugin('p2', 'onDispose'), createRecordingPlugin('p3')],
+      });
+
+      bpmnVisualization.dispose();
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringMatching(/^\[bv-addons] .*'onDispose' hook of 2 plugin\(s\)/), [
+        { pluginId: 'p1', error: expect.objectContaining({ message: 'boom-p1-onDispose' }) },
+        { pluginId: 'p2', error: expect.objectContaining({ message: 'boom-p2-onDispose' }) },
+      ]);
+    });
+  });
+
+  describe('Hook failures go to the pluginHookErrorHandler option when set', () => {
+    test('Pass every failure of a dispatch to the handler instead of the console', () => {
+      const pluginHookErrorHandler = jest.fn();
+      const bpmnVisualization = new BpmnVisualization({
+        container: undefined!,
+        plugins: [createThrowingPlugin('p1', 'onDispose'), createRecordingPlugin('p2'), createThrowingPlugin('p3', 'onDispose')],
+        pluginHookErrorHandler,
+      });
+
+      bpmnVisualization.dispose();
+
+      expect(pluginHookErrorHandler).toHaveBeenCalledTimes(1);
+      expect(pluginHookErrorHandler).toHaveBeenCalledWith({
+        hookName: 'onDispose',
+        failures: [
+          { pluginId: 'p1', error: expect.objectContaining({ message: 'boom-p1-onDispose' }) },
+          { pluginId: 'p3', error: expect.objectContaining({ message: 'boom-p3-onDispose' }) },
+        ],
+      });
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+    });
+
+    test('Receive the onConfigure failures, dispatched during the construction', () => {
+      const pluginHookErrorHandler = jest.fn();
+      new BpmnVisualization({ container: undefined!, plugins: [createThrowingPlugin('p1', 'onConfigure')], pluginHookErrorHandler });
+
+      expect(pluginHookErrorHandler).toHaveBeenCalledWith({
+        hookName: 'onConfigure',
+        failures: [{ pluginId: 'p1', error: expect.objectContaining({ message: 'boom-p1-onConfigure' }) }],
+      });
+    });
+
+    test('Fall back to the console when the handler throws, without breaking the host', () => {
+      const bpmnVisualization = new BpmnVisualization({
+        container: insertBpmnContainerWithoutId(),
+        plugins: [createThrowingPlugin('p1', 'onDispose'), createRecordingPlugin('p2')],
+        pluginHookErrorHandler: () => {
+          throw new Error('handler failure');
+        },
+      });
+
+      expect(() => bpmnVisualization.dispose()).not.toThrow();
+
+      expect(hookCalls.filter(call => call.endsWith(':onDispose'))).toEqual(['p1:onDispose', 'p2:onDispose']);
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(2);
+      expect(consoleErrorSpy).toHaveBeenNthCalledWith(1, expect.stringContaining("'onDispose' hook of 1 plugin(s)"), [
+        { pluginId: 'p1', error: expect.objectContaining({ message: 'boom-p1-onDispose' }) },
+      ]);
+      expect(consoleErrorSpy).toHaveBeenNthCalledWith(2, expect.stringContaining('pluginHookErrorHandler'), expect.objectContaining({ message: 'handler failure' }));
+      expect(() => bpmnVisualization.load(validBpmnContent)).toThrow('Cannot load BPMN diagram: the BpmnVisualization instance has been disposed');
+    });
+  });
+
+  describe('Disposal happens once and releases the plugins', () => {
+    test('Do not call onDispose again on a second dispose', () => {
+      const bpmnVisualization = new BpmnVisualization({ container: undefined!, plugins: [createRecordingPlugin('p1'), createRecordingPlugin('p2')] });
+
+      bpmnVisualization.dispose();
+      expect(() => bpmnVisualization.dispose()).not.toThrow();
+
+      expect(hookCalls.filter(call => call.endsWith(':onDispose'))).toEqual(['p1:onDispose', 'p2:onDispose']);
+    });
+
+    test('Do not call onDispose again when a plugin disposes the instance from its own onDispose', () => {
+      // Unsupported, see `Plugin.onDispose`, but it must not recurse. Clearing the plugin map cannot prevent it: the
+      // map is cleared after the dispatch, so only the flag set before the dispatch stops the nested call.
+      const SelfDisposingPlugin: PluginConstructor = class extends createRecordingPlugin('self-disposing') {
+        constructor(bpmnVisualization: BpmnVisualization, options: GlobalOptions) {
+          super(bpmnVisualization, options);
+          this.onDispose = (): void => {
+            hookCalls.push('self-disposing:onDispose');
+            bpmnVisualization.dispose();
+          };
+        }
+      };
+      const bpmnVisualization = new BpmnVisualization({ container: undefined!, plugins: [SelfDisposingPlugin, createRecordingPlugin('p2')] });
+
+      bpmnVisualization.dispose();
+
+      expect(hookCalls.filter(call => call.endsWith(':onDispose'))).toEqual(['self-disposing:onDispose', 'p2:onDispose']);
+    });
+
+    test('Return undefined from getPlugin after dispose', () => {
+      const bpmnVisualization = new BpmnVisualization({ container: undefined!, plugins: [createRecordingPlugin('p1')] });
+      expect(bpmnVisualization.getPlugin('p1')).toBeDefined();
+
+      bpmnVisualization.dispose();
+
+      expect(bpmnVisualization.getPlugin('p1')).toBeUndefined();
+    });
+
+    test('Call no hook on a disposed instance', () => {
+      const bpmnVisualization = new BpmnVisualization({ container: insertBpmnContainerWithoutId(), plugins: [createRecordingPlugin('p1')] });
+      bpmnVisualization.dispose();
+      hookCalls.length = 0;
+
+      expect(() => bpmnVisualization.load(validBpmnContent)).toThrow('Cannot load BPMN diagram: the BpmnVisualization instance has been disposed');
+
+      expect(hookCalls).toHaveLength(0);
+    });
+  });
+
+  describe('Failed registration releases what was already built', () => {
+    // The instance is never handed back when the registration fails, so the release of the core resources can only be
+    // observed on the base class.
+    let coreDisposeSpy: jest.SpiedFunction<typeof BaseBpmnVisualization.prototype.dispose>;
+    beforeEach(() => {
+      coreDisposeSpy = jest.spyOn(BaseBpmnVisualization.prototype, 'dispose');
+    });
+    afterEach(() => coreDisposeSpy.mockRestore());
+
+    test('Dispose the plugins already registered when an identifier is duplicated', () => {
+      expect(
+        () =>
+          new BpmnVisualization({
+            container: insertBpmnContainerWithoutId(),
+            plugins: [createRecordingPlugin('p1'), createRecordingPlugin('duplicated'), createRecordingPlugin('duplicated')],
+          }),
+      ).toThrow("Plugin loading fails. It is not possible to register multiple plugins with the same 'duplicated' identifier.");
+
+      // The plugin that triggered the failure never enters the registry, so it is disposed on its own, where it was
+      // constructed, hence first. The registered ones follow, in registration order.
+      expect(hookCalls).toEqual(['duplicated:onDispose', 'p1:onDispose', 'duplicated:onDispose']);
+      // The registration threw before the configure loop, and the cleanup must not retroactively configure anything.
+      expect(hookCalls.filter(call => call.endsWith(':onConfigure'))).toHaveLength(0);
+      expect(coreDisposeSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('Dispose the plugins already registered when a plugin constructor throws, and let the error reach the caller', () => {
+      const FailingPlugin: PluginConstructor = class extends createRecordingPlugin('failing') {
+        constructor(bpmnVisualization: BpmnVisualization, options: GlobalOptions) {
+          super(bpmnVisualization, options);
+          throw new Error('cannot set up');
+        }
+      };
+
+      expect(
+        () =>
+          new BpmnVisualization({
+            container: insertBpmnContainerWithoutId(),
+            plugins: [createRecordingPlugin('p1'), FailingPlugin, createRecordingPlugin('p3')],
+          }),
+      ).toThrow('cannot set up');
+
+      // Unlike a hook failure, a construction failure is fatal. The plugin that threw never completed, so it gets no
+      // `onDispose`, and the ones declared after it are never constructed. Only what was registered is released.
+      expect(hookCalls).toEqual(['p1:onDispose']);
+      expect(coreDisposeSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('Report but do not mask the duplicate identifier error when a plugin onDispose throws during the cleanup', () => {
+      expect(
+        () =>
+          new BpmnVisualization({
+            container: insertBpmnContainerWithoutId(),
+            plugins: [createThrowingPlugin('p1', 'onDispose'), createRecordingPlugin('duplicated'), createRecordingPlugin('duplicated')],
+          }),
+      ).toThrow("Plugin loading fails. It is not possible to register multiple plugins with the same 'duplicated' identifier.");
+
+      expect(hookCalls).toContain('duplicated:onDispose');
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('Report but do not mask the duplicate identifier error when the duplicate itself throws from its onDispose', () => {
+      expect(
+        () =>
+          new BpmnVisualization({
+            container: insertBpmnContainerWithoutId(),
+            plugins: [createRecordingPlugin('duplicated'), createThrowingPlugin('duplicated', 'onDispose')],
+          }),
+      ).toThrow("Plugin loading fails. It is not possible to register multiple plugins with the same 'duplicated' identifier.");
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining("'onDispose' hook of 1 plugin(s)"), [
+        { pluginId: 'duplicated', error: expect.objectContaining({ message: 'boom-duplicated-onDispose' }) },
+      ]);
+    });
   });
 });

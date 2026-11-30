@@ -54,7 +54,22 @@ Per file (cold, `50%`, run 2):
 
 ## CI Measurements
 
-To fill after the first run on the branch.
+First run on `ubuntu-24.04` (4 vCPU, so 2 test runner processes with `concurrency: '50%'`), commit `115822f`:
+
+- Job: 6 min 33 s. Build setup (`npm ci` with cache): 15 s. Mutation testing step: 6 min 12 s. Artifact upload: 1 s
+  (report of 168 KB).
+- Score 96.43: killed 186, timeout 3, survived 7, no coverage 0, errors 3. Close to the local runs (95.92, 8
+  survivors): the difference is 1 mutant of `plugins-support.ts`, the file where killed and timeout move between runs.
+
+| File | Score | Killed | Timeout | Survived | No cov | Errors |
+|---|---|---|---|---|---|---|
+| plugins/css-classes.ts | 100.00 | 11 | 0 | 0 | 0 | 0 |
+| plugins/elements.ts | 100.00 | 7 | 0 | 0 | 0 | 0 |
+| plugins/overlays.ts | 100.00 | 23 | 0 | 0 | 0 | 0 |
+| plugins/style.ts | 100.00 | 21 | 0 | 0 | 0 | 0 |
+| bpmn-elements.ts | 100.00 | 36 | 0 | 0 | 0 | 0 |
+| paths.ts | 91.67 | 22 | 0 | 2 | 0 | 0 |
+| plugins-support.ts | 93.24 | 66 | 3 | 5 | 0 | 3 |
 
 ## Test Results
 
@@ -67,3 +82,6 @@ To fill after the first run on the branch.
 - Remove the temporary `push` trigger from `.github/workflows/mutation-testing.yml` before the merge.
 - Decide frequency and OS matrix from the CI timing.
 - Out of scope here: kill the 8 survivors, add a threshold.
+- Separate task: migrating to Vitest would likely cut the duration. The Stryker Jest runner has no hot reload (the
+  issue stryker-mutator/stryker-js#3455 was closed by the stale bot in 2023), so each mutant pays the Jest setup
+  (jsdom + ESM), while the Vitest runner drives a long-lived Vitest instance. Not measured on this repository.

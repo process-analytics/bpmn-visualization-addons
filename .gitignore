@@ -134,3 +134,7 @@ dist
 
 # IntelliJ/WebStorm
 .idea/
+
+# StrykerJS (mutation testing)
+.stryker-tmp/
+packages/addons/reports/

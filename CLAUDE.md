@@ -39,6 +39,7 @@ Do not hardcode a specific Node path; let `nvm use` read `.nvmrc` so the version
 - `npm test -w packages/addons` - Run all tests
 - `npm test -w packages/addons -- <test-file-path>` - Run a specific test file
 - `npm run test-check -w packages/addons` - Type-check test files without running them
+- `npm run test-mutation -w packages/addons` - Run mutation testing with StrykerJS (config in `packages/addons/stryker.config.mjs`), report in `packages/addons/reports/mutation/`. Add `-- --incremental` to only re-test the mutants affected by changes since the previous incremental run
 
 ### Linting
 - `npm run lint` - Lint and auto-fix all files

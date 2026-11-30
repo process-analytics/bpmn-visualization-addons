@@ -44,6 +44,8 @@ export default tsEslint.config(
       '**/dist/*',
       '**/lib/*',
       '**/node_modules/*',
+      '**/.stryker-tmp/*',
+      '**/reports/*',
     ],
   },
 

@@ -93,7 +93,8 @@ plugins: the error is caught and reported with `console.error`, and the remainin
 
 Construction is not a hook and is not isolated. A plugin constructor that throws, like a duplicated plugin id, aborts
 the registration: the error reaches the caller of the `BpmnVisualization` constructor and no instance is created. The
-plugins already registered still receive `onDispose` and the core resources are released, so nothing leaks. Move the
+plugins already registered still receive `onDispose` and the core resources are released. The plugin that threw is not
+registered and receives no `onDispose`, so its constructor must release what it acquired before throwing. Move the
 set-up that may fail without being fatal to `onConfigure`.
 
 ##### Passing options to a plugin with `onConfigure`

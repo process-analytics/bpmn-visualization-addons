@@ -39,10 +39,12 @@ export type PluginConstructor = new (bpmnVisualization: BpmnVisualization, optio
  *
  * Construction is the exception, because it is not a hook. A plugin constructor or a {@link Plugin.getPluginId}
  * implementation that throws aborts the whole registration, and the error reaches the caller of the
- * {@link BpmnVisualization} constructor, which gets no instance. Nothing leaks: the plugins already registered receive
- * {@link Plugin.onDispose} and the core resources are released before the error is rethrown. So a plugin whose set-up
- * can fail either throws, making the misconfiguration fatal for the whole visualization, or defers that set-up to
- * {@link Plugin.onConfigure}, whose failure is isolated like any other hook failure.
+ * {@link BpmnVisualization} constructor, which gets no instance. The plugins already registered receive
+ * {@link Plugin.onDispose} and the core resources are released before the error is rethrown. The plugin that threw is
+ * never registered, so it receives no {@link Plugin.onDispose}: a constructor must release what it acquired before
+ * throwing, and a {@link Plugin.getPluginId} that throws after its constructor acquired something leaks it. So a plugin
+ * whose set-up can fail either throws, making the misconfiguration fatal for the whole visualization, or defers that
+ * set-up to {@link Plugin.onConfigure}, whose failure is isolated like any other hook failure.
  */
 export interface Plugin {
   /** Returns the unique identifier of the plugin. It is not possible to use several plugins having the same identifier. */

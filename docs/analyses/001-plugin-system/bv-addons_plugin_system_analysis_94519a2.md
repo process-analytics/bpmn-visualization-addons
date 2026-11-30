@@ -137,14 +137,20 @@ having the extension install API onto the host, never by renaming things.
 ### 2.3 Correctness defects
 
 - **`dispose()` is not idempotent for plugins.** `plugins-support.ts:130-133` always runs the `onDispose` loop, while
-  the core's `if (this.disposed) return;` guard sits behind `super.dispose()` and `disposed` is private.
+  the core's `if (this.disposed) return;` guard sits behind `super.dispose()` and `disposed` is private. Fixed by
+  [#557](https://github.com/process-analytics/bpmn-visualization-addons/pull/557), with a flag of its own set before the
+  dispatch.
 - **No hook is wrapped in `try`/`catch`** (`plugins-support.ts:167-171`). A throwing `onDispose` aborts the loop and
   prevents `super.dispose()`, so the graph is never destroyed. CodeMirror by contrast catches a crashing plugin,
-  destroys it and deactivates it, explicitly so one extension cannot take down the view.
+  destroys it and deactivates it, explicitly so one extension cannot take down the view. Fixed by
+  [#557](https://github.com/process-analytics/bpmn-visualization-addons/pull/557): every hook runs on every plugin, and
+  the failures of one dispatch are reported together instead of propagated.
 - **The plugin map is never cleared on dispose**, so `getPlugin` keeps returning live instances afterwards. X6 has the
-  identical bug.
+  identical bug. Fixed by [#557](https://github.com/process-analytics/bpmn-visualization-addons/pull/557).
 - **The duplicate-id throw leaks a graph**: the check at `plugins-support.ts:155` runs after `super(options)` built the
-  mxGraph, with no cleanup path.
+  mxGraph, with no cleanup path. Fixed by
+  [#557](https://github.com/process-analytics/bpmn-visualization-addons/pull/557), which disposes the plugins already
+  registered and releases the core before rethrowing.
 - **`StyleByNamePlugin` does a full lookup on every call.** The mapping is "not cached, nor pre-fetched"
   (`plugins/style.ts:83-85`, tracked as issue #4), and `bpmn-elements.ts:63` says "Not optimized, do a full lookup at
   each call". This is a known and documented limitation rather than a finding, listed here because the fix interacts
@@ -1090,7 +1096,7 @@ Under B and F the question largely dissolves, because the consumer names the var
 
 Independently, fix the defects in 2.3. The substring match and the missing hook isolation are bugs today, and
 `check-ts-support` should exercise the plugin API, since it is the only thing standing between the module augmentation
-and a broken release.
+and a broken release. All three have since been fixed, by #553, #557 and #554 respectively, see 2.3.
 
 ## 7. Premise corrections
 

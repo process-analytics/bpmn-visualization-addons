@@ -43,13 +43,16 @@
     "dev": "tsc --watch --sourceMap",
     "prepack": "run-s clean build",
     "test": "cross-env NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
-    "test-check": "tsc --noEmit --project tsconfig.test.json"
+    "test-check": "tsc --noEmit --project tsconfig.test.json",
+    "test-mutation": "stryker run"
   },
   "peerDependencies": {
     "bpmn-visualization": ">=0.48.0"
   },
   "devDependencies": {
     "@jest/globals": "~30.4.1",
+    "@stryker-mutator/core": "~10.1.1",
+    "@stryker-mutator/jest-runner": "~10.1.1",
     "@swc/core": "~1.15.43",
     "@swc/jest": "~0.2.39",
     "@testing-library/jest-dom": "~6.9.1",
